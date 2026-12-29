@@ -1,5 +1,4 @@
 using System;
-using SightsDiag;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -27,7 +26,7 @@ internal sealed class FrameTargets
     {
         if (_cameraData == null || _camera != camera.Pointer)
         {
-            _cameraData = CameraGroup.UrpData(camera) ?? throw new InvalidOperationException("the camera has no URP data");
+            _cameraData = CameraData.UrpData(camera) ?? throw new InvalidOperationException("the camera has no URP data");
             _camera = camera.Pointer;
         }
 

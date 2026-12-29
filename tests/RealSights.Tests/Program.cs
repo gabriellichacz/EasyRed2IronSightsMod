@@ -1,9 +1,6 @@
 using System;
-using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using RealSights;
-using SightsDiag;
 
 // Synthetic scene: a gradient world and a disc "gun" with soft edges, rendered the way the plugin does it.
 const int W = 160, H = 90;
@@ -29,7 +26,6 @@ Image Make(Func<int, int, int, float> f)
 float World(int x, int y, int c) => 0.1f + 0.6f * x / W + 0.05f * c;
 float GunColour(int c) => 0.03f + 0.02f * c;
 
-var world = Make(World);
 var black = Make((x, y, c) => Coverage(x, y) * GunColour(c));
 var white = Make((x, y, c) => Coverage(x, y) * GunColour(c) + 1f - Coverage(x, y));
 var full = Make((x, y, c) => Coverage(x, y) * GunColour(c) + (1f - Coverage(x, y)) * World(x, y, c));
@@ -37,38 +33,10 @@ var full = Make((x, y, c) => Coverage(x, y) * GunColour(c) + (1f - Coverage(x, y
 var alpha = Matting.Alpha(black, white);
 Expect(Enumerable.Range(0, W * H).All(i => MathF.Abs(alpha[i] - Coverage(i % W, i / W)) < 1e-4f), "alpha is recovered from black and white backgrounds");
 
-bool Verdict(Image f, Image w, Image b, float[] a, string expected)
-{
-    var v = Matting.Verdict(Matting.Compare(f, Matting.Composite(w, b, a), a), Matting.Compare(f, f, a), Matting.Compare(f, w, a));
-    var problems = v.Where(l => !l.StartsWith("OK")).ToList();
-    return expected == null ? problems.Count == 0 && v.Count == 3 : problems.Any(l => l.Contains(expected));
-}
-
-Expect(Verdict(full, world, black, alpha, null), "clean separation gives only OK lines");
-Expect(Verdict(full, full, black, alpha, "hiding the gun barely"), "gun that cannot be hidden is reported");
-Expect(Verdict(full, world, Make((_, _, _) => 0f), new float[W * H], "was not drawn separately"), "empty gun render is reported");
-Expect(Verdict(full, world, black, Enumerable.Repeat(1f, W * H).ToArray(), "the whole screen"), "opaque background is reported");
+Expect(Matting.Compare(full, black, alpha).Inside.Mean < 1f, "gun drawn separately matches the full image");
 var litDifferently = Make((x, y, c) => Coverage(x, y) * GunColour(c) * 3f);
-Expect(Verdict(full, world, litDifferently, alpha, "looks different"), "different lighting on the gun is reported");
-var changedWorld = Make((x, y, c) => World(x, y, c) * 1.3f);
-Expect(Verdict(full, changedWorld, black, alpha, "outside the gun"), "world changed by hiding the gun is reported");
+Expect(Matting.Compare(full, litDifferently, alpha).Inside.Mean > 5f, "different lighting on the gun is reported");
 Expect(Matting.Display(float.NaN) == 0f && Matting.Display(5f) == 255f && Matting.Display(-1f) == 0f, "display conversion survives NaN, HDR and negative values");
-
-// PNG: decode by hand and check size, row order and pixels.
-var path = Path.Combine(Path.GetTempPath(), "sightsdiag-test.png");
-var bytes = full.ToBytes();
-PngWriter.Write(path, W, H, bytes);
-var png = File.ReadAllBytes(path);
-int Int(int i) => (png[i] << 24) | (png[i + 1] << 16) | (png[i + 2] << 8) | png[i + 3];
-Expect(Int(16) == W && Int(20) == H, "png size");
-var length = Int(33);
-using var z = new ZLibStream(new MemoryStream(png, 41, length), CompressionMode.Decompress);
-var raw = new MemoryStream();
-z.CopyTo(raw);
-var rows = raw.ToArray();
-Expect(rows.Length == H * (W * 3 + 1), "png data length");
-Expect(rows.AsSpan(1, W * 3).SequenceEqual(bytes.AsSpan((H - 1) * W * 3, W * 3)), "png starts with the top row");
-if (args.Length > 0) File.Copy(path, args[0], true);
 
 // Pupil: project a point the way SightEffect builds its matrices. Camera looks along -z, clip w = -z.
 const float P00 = 2.1445f;

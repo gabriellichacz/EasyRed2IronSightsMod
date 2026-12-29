@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using SightsDiag;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;

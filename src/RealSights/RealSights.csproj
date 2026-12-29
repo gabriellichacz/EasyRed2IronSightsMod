@@ -13,10 +13,6 @@
     <InteropDir Condition="'$(InteropDir)' == ''">$(GameDir)/BepInEx/interop</InteropDir>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Shared with the diagnostic plugin. -->
-    <Compile Include="../SightsDiag/Interop.cs;../SightsDiag/Scene.cs;../SightsDiag/Matting.cs" LinkBase="Shared" />
-  </ItemGroup>
-  <ItemGroup>
     <Reference Include="$(CoreDir)/BepInEx.Core.dll" Private="false" />
     <Reference Include="$(CoreDir)/BepInEx.Unity.IL2CPP.dll" Private="false" />
     <Reference Include="$(CoreDir)/Il2CppInterop.Runtime.dll" Private="false" />

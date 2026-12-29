@@ -1,5 +1,4 @@
 using System;
-using SightsDiag;
 using UnityEngine;
 using UnityEngine.Rendering;
 

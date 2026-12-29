@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
-using SightsDiag;
 using UnityEngine.Rendering;
 
 namespace RealSights;

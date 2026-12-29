@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using Il2CppInterop.Runtime;
@@ -8,11 +7,11 @@ using Il2CppInterop.Runtime.InteropTypes;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace SightsDiag;
+namespace RealSights;
 
 /// <summary>
 /// Access to game and URP types by name. The plugin is not compiled against them, so an update of the game
-/// that renames something costs one missing line in the report instead of a plugin that does not load.
+/// that renames something costs one failed lookup instead of a plugin that does not load.
 /// </summary>
 internal static class Interop
 {
@@ -33,18 +32,6 @@ internal static class Interop
         var a = Load(assembly);
         return a.GetType(fullName) ?? a.GetType("Il2Cpp." + fullName)
             ?? throw new TypeLoadException(fullName + " not found in " + assembly);
-    }
-
-    public static Type[] TypesOf(Assembly a)
-    {
-        try
-        {
-            return a.GetTypes();
-        }
-        catch (ReflectionTypeLoadException e)
-        {
-            return e.Types.Where(t => t != null).ToArray();
-        }
     }
 
     public static object Wrap(Type type, Il2CppObjectBase obj) => Activator.CreateInstance(type, obj.Pointer);
@@ -91,40 +78,6 @@ internal static class Interop
         throw new MissingMemberException(type.FullName, name);
     }
 
-    public static void Set(object target, string name, object value)
-    {
-        for (var t = target.GetType(); t != null; t = t.BaseType)
-        {
-            var p = t.GetProperty(name, Any | BindingFlags.DeclaredOnly);
-            if (p == null) continue;
-            if (p.PropertyType.IsEnum && value is int) value = Enum.ToObject(p.PropertyType, value);
-            p.SetValue(target, value);
-            return;
-        }
-        throw new MissingMemberException(target.GetType().FullName, name);
-    }
-
-    public static string TryText(object target, string name)
-    {
-        try
-        {
-            return Text(Get(target, name));
-        }
-        catch (Exception e)
-        {
-            return "<" + e.GetType().Name + ">";
-        }
-    }
-
-    public static string Text(object value) => value switch
-    {
-        null => "null",
-        string s => "\"" + s + "\"",
-        Object o => o == null ? "null" : "'" + o.name + "'",
-        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-        _ => value.ToString()
-    };
-
     /// <summary>Elements of an IL2CPP List or array returned by reflection.</summary>
     public static List<object> Items(object collection)
     {
@@ -137,32 +90,6 @@ internal static class Interop
         return list;
     }
 
-    /// <summary>Real runtime class name; the managed wrapper only knows the declared type.</summary>
-    public static string RealType(object obj) =>
-        obj is Il2CppObjectBase o ? new Il2CppSystem.Object(o.Pointer).GetIl2CppType().FullName : obj?.GetType().FullName ?? "null";
-
-    /// <summary>
-    /// True for wrapper properties that read an IL2CPP field. Real game properties would run game code when read,
-    /// so the report never touches them blindly.
-    /// </summary>
-    public static bool IsField(PropertyInfo p) =>
-        p.GetIndexParameters().Length == 0
-        && p.DeclaringType?.GetField("NativeFieldInfoPtr_" + p.Name, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public) != null;
-
-    public static bool IsSimple(Type t) => t.IsPrimitive || t.IsEnum || t == typeof(string);
-
-    public static PropertyInfo[] OwnProperties(Type t)
-    {
-        try
-        {
-            return t.GetProperties(Any | BindingFlags.DeclaredOnly);
-        }
-        catch (Exception)
-        {
-            return Array.Empty<PropertyInfo>();
-        }
-    }
-
     public static string PathOf(Transform t, Transform root = null)
     {
         var path = t.name;
@@ -173,15 +100,4 @@ internal static class Interop
         }
         return path;
     }
-
-    public static string Layer(int layer) => layer + ":" + (LayerMask.LayerToName(layer) is { Length: > 0 } n ? n : "(unnamed)");
-
-    public static string Mask(int mask)
-    {
-        if (mask == -1) return "Everything";
-        var names = Enumerable.Range(0, 32).Where(i => (mask & (1 << i)) != 0).Select(Layer);
-        return "0x" + mask.ToString("X8") + " [" + string.Join(", ", names) + "]";
-    }
-
-    public static string V(Vector3 v) => FormattableString.Invariant($"({v.x:F4}, {v.y:F4}, {v.z:F4})");
 }

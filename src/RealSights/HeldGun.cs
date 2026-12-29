@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using SightsDiag;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -76,7 +75,7 @@ internal sealed class HeldGun
 
         var under = candidates.Count;
 
-        // The search that the diagnostic plugin used, in case the gun hangs elsewhere.
+        // Search the whole scene, in case the gun hangs elsewhere.
         if (under == 0) candidates.AddRange(Gun.FindAll(camera.transform.position).Where(g => g.Distance < 0.5f).Select(g => g.Component));
 
         reason = $"no gun near camera '{Interop.PathOf(camera.transform)}' ({under} under its parent, {candidates.Count} in total)";

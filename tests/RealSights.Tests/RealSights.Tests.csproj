@@ -6,8 +6,7 @@
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/SightsDiag/Matting.cs" />
-    <Compile Include="../../src/SightsDiag/PngWriter.cs" />
+    <Compile Include="../../src/RealSights/Matting.cs" />
     <Compile Include="../../src/RealSights/Pupil.cs" />
     <Compile Include="../../src/RealSights/Accommodation.cs" />
     <Compile Include="../../src/RealSights/KeyMenu.cs" />
