@@ -16,7 +16,7 @@ public sealed class Plugin : BasePlugin
 {
     internal static ManualLogSource Logger;
     internal static ConfigEntry<bool> Enabled, FocusOnTarget;
-    internal static ConfigEntry<int> Samples, ToggleKey, FocusKey, BenchmarkKey, StrongerKey, WeakerKey, MenuKey;
+    internal static ConfigEntry<int> Samples, ToggleKey, FocusKey, StrongerKey, WeakerKey, MenuKey;
     internal static ConfigEntry<float> PupilMm, Strength, TargetDistance;
     internal static ConfigEntry<string> HookName;
 
@@ -34,7 +34,6 @@ public sealed class Plugin : BasePlugin
         TargetDistance = Config.Bind("Eye", "TargetDistance", 100f, "Focus distance in metres when looking at the target.");
         ToggleKey = Config.Bind("Keys", "Toggle", 0x78, "Effect on/off. 0x78 (120) = F9. Windows virtual-key codes.");
         FocusKey = Config.Bind("Keys", "Focus", 0x79, "Focus on the front sight / on the target. 0x79 (121) = F10.");
-        BenchmarkKey = Config.Bind("Keys", "Benchmark", 0x7A, "Measure the frame rate while aiming. 0x7A (122) = F11.");
         StrongerKey = Config.Bind("Keys", "Stronger", 0x21, "More blur. 0x21 (33) = Page Up.");
         WeakerKey = Config.Bind("Keys", "Weaker", 0x22, "Less blur. 0x22 (34) = Page Down.");
         MenuKey = Config.Bind("Keys", "KeyWindow", 0x2D, "Opens the window for changing these keys in the game. 0x2D (45) = Insert.");
@@ -129,8 +128,7 @@ public sealed class Runner : MonoBehaviour
             (Bind("Focus: target / front sight", Plugin.FocusKey), _effect.SwitchFocus),
             (Bind("Effect on / off", Plugin.ToggleKey), _effect.Toggle),
             (Bind("More blur", Plugin.StrongerKey), () => _effect.ChangeStrength(0.25f)),
-            (Bind("Less blur", Plugin.WeakerKey), () => _effect.ChangeStrength(-0.25f)),
-            (Bind("Measure frame rate", Plugin.BenchmarkKey), _effect.StartBenchmark)
+            (Bind("Less blur", Plugin.WeakerKey), () => _effect.ChangeStrength(-0.25f))
         };
         _menu = new KeyMenu(_actions.Select(a => a.Binding).Append(menuKey).ToList(), menuKey);
     }

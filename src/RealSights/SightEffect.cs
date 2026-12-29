@@ -15,7 +15,6 @@ internal sealed class SightEffect
     private readonly FrameTargets _targets = new();
     private readonly Accommodation _eye = new();
     private bool _on = Plugin.Enabled.Value, _installed, _checking, _focusOnTarget = Plugin.FocusOnTarget.Value;
-    private Benchmark _benchmark;
     private Camera _camera;
     private HeldGun _gun;
     private FirstPerson _view;
@@ -47,17 +46,6 @@ internal sealed class SightEffect
         Plugin.Logger.LogInfo(FormattableString.Invariant($"Strength {Plugin.Strength.Value:F2}"));
     }
 
-    public void StartBenchmark()
-    {
-        if (!_on || _view is not { Checked: true })
-        {
-            Plugin.Logger.LogInfo("Benchmark needs a working effect. " + Status());
-            return;
-        }
-        _benchmark = new Benchmark();
-        Plugin.Logger.LogInfo("Benchmark started, keep aiming for about 10 seconds.");
-    }
-
     /// <summary>Why the effect does or does not work right now.</summary>
     private string Status() => !_on
         ? "The effect is off; press " + KeyMenu.Name(Plugin.ToggleKey.Value) + "."
@@ -83,7 +71,6 @@ internal sealed class SightEffect
     private void Stop()
     {
         FrameHook.Draw = null;
-        _benchmark = null;
         Drop();
         RestoreGameBlur();
         Plugin.MarkRisky(false);
@@ -128,9 +115,8 @@ internal sealed class SightEffect
         }
 
         if (_view.MaskRecorded) _view.FinishMask();
-        if (_benchmark != null && _aim >= 1f && _benchmark.Next()) _benchmark = null;
 
-        var active = _aim > 0f && _benchmark is not { Samples: 0 };
+        var active = _aim > 0f;
         if (active && _view.Hidden && !_drawn && ++_missed > 3)
             throw new InvalidOperationException("the render step '" + Plugin.HookName.Value + "' did not run; steps seen: " + string.Join(", ", FrameHook.Seen));
 
@@ -261,7 +247,7 @@ internal sealed class SightEffect
             WithoutAmbientOcclusion(cmd, () =>
             {
                 if (!_view.Measured && !_view.MaskRecorded && _aim >= 1f) _view.RecordMask(cmd, _targets);
-                Accumulate(cmd, _benchmark?.Samples ?? Plugin.Samples.Value);
+                Accumulate(cmd, Plugin.Samples.Value);
                 cmd.Blit(new RenderTargetIdentifier(_targets.Sum), new RenderTargetIdentifier(_targets.Color));
                 _targets.RestoreCamera(cmd, _camera);
             });
