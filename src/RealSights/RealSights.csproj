@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>RealSights</AssemblyName>
+    <RootNamespace>RealSights</RootNamespace>
+    <Version>0.2.2</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <DebugType>embedded</DebugType>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Easy Red 2</GameDir>
+    <CoreDir Condition="'$(CoreDir)' == ''">$(GameDir)/BepInEx/core</CoreDir>
+    <InteropDir Condition="'$(InteropDir)' == ''">$(GameDir)/BepInEx/interop</InteropDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Shared with the diagnostic plugin. -->
+    <Compile Include="../SightsDiag/Interop.cs;../SightsDiag/Scene.cs;../SightsDiag/Matting.cs" LinkBase="Shared" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="$(CoreDir)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(CoreDir)/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(CoreDir)/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(CoreDir)/Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(CoreDir)/0Harmony.dll" Private="false" />
+    <Reference Include="$(InteropDir)/Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(InteropDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)/UnityEngine.IMGUIModule.dll" Private="false" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/SightsDiag/Matting.cs" />
+    <Compile Include="../../src/SightsDiag/PngWriter.cs" />
+    <Compile Include="../../src/RealSights/Pupil.cs" />
+    <Compile Include="../../src/RealSights/Accommodation.cs" />
+    <Compile Include="../../src/RealSights/KeyMenu.cs" />
+  </ItemGroup>
+</Project>
