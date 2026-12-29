@@ -11,11 +11,12 @@ namespace RealSights;
 /// </summary>
 internal static class GunLighting
 {
-    public static void Fill(MaterialPropertyBlock block, Renderer renderer, Vector3 position)
+    /// <param name="sun">Share of direct sunlight that reaches the object. It changes nothing in the shade.</param>
+    public static void Fill(MaterialPropertyBlock block, Renderer renderer, Vector3 position, float sun = 1f)
     {
         Ambient(block, renderer, position);
-        // z = 1: the main light reaches this object; y = 0: no additional lights.
-        block.SetVector("unity_LightData", new Vector4(0f, 0f, 1f, 0f));
+        // z: how much of the main light reaches this object, in URP's forward rendering; y = 0: no additional lights.
+        block.SetVector("unity_LightData", new Vector4(0f, 0f, sun, 0f));
         block.SetVector("unity_ProbesOcclusion", new Vector4(1f, 1f, 1f, 1f));
         block.SetVector("unity_LODFade", new Vector4(1f, 1f, 0f, 0f));
         block.SetVector("unity_RenderingLayer", new Vector4(BitConverter.Int32BitsToSingle(1), 0f, 0f, 0f));

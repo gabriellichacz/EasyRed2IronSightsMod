@@ -10,5 +10,7 @@
     <Compile Include="../../src/RealSights/Pupil.cs" />
     <Compile Include="../../src/RealSights/Accommodation.cs" />
     <Compile Include="../../src/RealSights/KeyMenu.cs" />
+    <Compile Include="../../src/RealSights/DepthMaths.cs" />
+    <Compile Include="../../src/RealSights/GunPose.cs" />
   </ItemGroup>
 </Project>

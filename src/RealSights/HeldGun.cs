@@ -13,14 +13,17 @@ internal sealed class GunPart
     public Transform Transform;
     public Mesh Mesh;
     public Material[] Materials;
+    public bool RearSight;
 }
 
 /// <summary>The gun in first-person view: its sights, its meshes, and hiding it from the game's own rendering.</summary>
 internal sealed class HeldGun
 {
     private readonly Dictionary<IntPtr, Action> _restore = new();
+    private const string Scene = "in the scene";
     private readonly Transform _muzzle;
     private readonly float _defaultFocus;
+    private readonly List<Transform> _rearSights = new(), _movingSights = new();
 
     public readonly Transform Transform;
     public readonly string Name;
@@ -51,6 +54,7 @@ internal sealed class HeldGun
             }
         }
 
+        FindRearSights(component);
         Refresh();
     }
 
@@ -60,32 +64,36 @@ internal sealed class HeldGun
     public bool Hidden => _restore.Count > 0;
     public bool Alive => Transform != null && Transform.gameObject.activeInHierarchy;
 
-    /// <summary>First-person gun of the given camera, or null with the reason.</summary>
-    public static HeldGun Find(Camera camera, out string reason)
+    /// <summary>
+    /// First-person gun of the given camera, or null with the reason. Returns the known gun when it is still the one.
+    /// </summary>
+    /// <param name="everywhere">Search the whole scene when the player has no gun. Very slow in a mission.</param>
+    public static HeldGun Find(Camera camera, HeldGun known, bool everywhere, out string reason)
     {
         var type = Interop.FindType(Interop.GameAssembly, "GenericGun");
-        var candidates = new List<object>();
-
-        var root = camera.transform.parent;
-        if (root != null)
+        var eye = camera.transform.position;
+        var parent = camera.transform.parent;
+        var place = "next to the camera";
+        var candidates = Under(parent, type);
+        if (candidates.Count == 0)
         {
-            var found = root.GetComponentsInChildren(Il2CppInterop.Runtime.Il2CppType.From(type), false);
-            for (var i = 0; i < found.Length; i++) candidates.Add(Interop.Wrap(type, found[i]));
+            place = "on the player";
+            candidates = Under(parent == null ? null : parent.parent, type);
+            candidates.RemoveAll(c => Vector3.Distance(((Component)c).transform.position, eye) > 1f);
+        }
+        if (candidates.Count == 0 && everywhere)
+        {
+            place = Scene;
+            candidates.AddRange(Gun.FindAll(eye).Where(g => g.Distance < 0.5f).Select(g => g.Component));
         }
 
-        var under = candidates.Count;
-
-        // Search the whole scene, in case the gun hangs elsewhere.
-        if (under == 0) candidates.AddRange(Gun.FindAll(camera.transform.position).Where(g => g.Distance < 0.5f).Select(g => g.Component));
-
-        reason = $"no gun near camera '{Interop.PathOf(camera.transform)}' ({under} under its parent, {candidates.Count} in total)";
+        reason = $"no gun near camera '{Interop.PathOf(camera.transform)}'";
         HeldGun best = null;
         foreach (var c in candidates)
         {
-            var gun = new HeldGun(c);
+            var gun = known != null && ((Component)c).transform == known.Transform ? known : new HeldGun(c) { Place = place };
             if (gun.AimPositions.Count > 0 && gun.Parts.Count > 0)
             {
-                var eye = camera.transform.position;
                 if (best == null || gun.DistanceFromSights(eye) < best.DistanceFromSights(eye)) best = gun;
                 continue;
             }
@@ -93,6 +101,20 @@ internal sealed class HeldGun
             reason = $"gun '{gun.Name}' was skipped: {gun.AimPositions.Count} aim positions, {gun.Parts.Count} visible meshes";
         }
         return best;
+    }
+
+    public bool InScene => Place == Scene;
+
+    /// <summary>Where the gun was found, for the log.</summary>
+    public string Place { get; private init; }
+
+    private static List<object> Under(Transform root, Type type)
+    {
+        var list = new List<object>();
+        if (root == null) return list;
+        var found = root.GetComponentsInChildren(Il2CppInterop.Runtime.Il2CppType.From(type), false);
+        for (var i = 0; i < found.Length; i++) list.Add(Interop.Wrap(type, found[i]));
+        return list;
     }
 
     /// <summary>Magazines and clips come and go, so the list of meshes is rebuilt from time to time.</summary>
@@ -111,12 +133,82 @@ internal sealed class HeldGun
             var shared = r.sharedMaterials;
             var materials = new Material[shared.Length];
             for (var i = 0; i < materials.Length; i++) materials[i] = shared[i];
-            parts.Add(new GunPart { Renderer = r, Transform = r.transform, Mesh = filter.sharedMesh, Materials = materials });
+            parts.Add(new GunPart { Renderer = r, Transform = r.transform, Mesh = filter.sharedMesh, Materials = materials, RearSight = IsRearSight(r.transform, filter.sharedMesh) });
         }
         Parts = parts;
     }
 
-    public float DistanceFromSights(Vector3 eye) => AimPositions.Min(t => t == null ? float.MaxValue : Vector3.Distance(t.position, eye));
+    /// <summary>
+    /// The game names the rear sight in one of two ways: as the part it swaps for the sight size setting (M1 Garand),
+    /// or as the part that moves with the range setting (Kar98k). On the Garand the latter is only a knob.
+    /// </summary>
+    private void FindRearSights(object component)
+    {
+        foreach (var field in new[] { "sight_ads_realistic", "sight_ads_enlarged" })
+            foreach (var o in Interop.Items(Interop.Get(component, field)))
+                if (o is GameObject go && go != null) _rearSights.Add(go.transform);
+        _movingSights.AddRange(_rearSights);
+        foreach (var field in new[] { "sight_up", "sight_down" })
+            if (Interop.Get(component, field) is GameObject go && go != null) _movingSights.Add(go.transform);
+        if (Interop.Get(component, "adjustableSight") is not Component c || c == null) return;
+        _movingSights.Add(c.transform);
+        if (_rearSights.Count == 0) _rearSights.Add(c.transform);
+    }
+
+    /// <summary>Where the movable sights are on the gun, see <see cref="GunPose"/>.</summary>
+    public float[] SightPose()
+    {
+        var pose = new List<float>();
+        foreach (var t in _movingSights)
+            if (t != null && t.gameObject.activeInHierarchy) AddPose(pose, Transform, t);
+        foreach (var p in Parts)
+            if (p.RearSight && p.Transform != null) AddPose(pose, Transform, p.Transform);
+        return pose.ToArray();
+    }
+
+    /// <summary>Where the gun is in front of the eye, and all its parts on it.</summary>
+    public float[] PartsPose(Transform eye)
+    {
+        var pose = new List<float>();
+        AddPose(pose, eye, Transform);
+        foreach (var p in Parts)
+            if (p.Transform != null) AddPose(pose, Transform, p.Transform);
+        return pose.ToArray();
+    }
+
+    private static void AddPose(List<float> pose, Transform origin, Transform t)
+    {
+        Add(origin.InverseTransformPoint(t.position));
+        Add(origin.InverseTransformDirection(t.forward));
+        Add(origin.InverseTransformDirection(t.up));
+
+        void Add(Vector3 v)
+        {
+            pose.Add(v.x);
+            pose.Add(v.y);
+            pose.Add(v.z);
+        }
+    }
+
+    private bool IsRearSight(Transform part, Mesh mesh)
+    {
+        // Anything longer is more than a sight, for example a whole gun in one piece; the front sight must stay as it is.
+        var size = mesh.bounds.size;
+        if (Math.Max(size.x, Math.Max(size.y, size.z)) > 0.15f || !_rearSights.Any(s => s != null && part.IsChildOf(s))) return false;
+        // The size setting may swap front sights on some guns; those sit close to the muzzle.
+        if (AimPositions.Count == 0) return false;
+        var eye = AimPositions[0].position;
+        var muzzle = _muzzle == null ? _defaultFocus : Vector3.Distance(eye, _muzzle.position);
+        return Vector3.Distance(eye, part.TransformPoint(mesh.bounds.center)) < muzzle * 0.75f;
+    }
+
+    public float DistanceFromSights(Vector3 eye)
+    {
+        var best = float.MaxValue;
+        foreach (var t in AimPositions)
+            if (t != null) best = Math.Min(best, Vector3.Distance(t.position, eye));
+        return best;
+    }
 
     /// <summary>The front sight sits at the muzzle, near enough for focusing.</summary>
     public float FrontSightDistance(Transform eye)

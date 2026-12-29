@@ -12,7 +12,8 @@ internal sealed class FrameTargets
     private IntPtr _camera;
     private Material _blend;
     private readonly Mesh[] _quads = new Mesh[3];
-    private MaterialPropertyBlock _block;
+    private static readonly string[] DepthNames = { "_MainTex", "_MainDepthTex", "_CameraDepthTexture" };
+    private MaterialPropertyBlock _block, _depthBlock;
     private Rect _area;
 
     public RenderTexture Color, Depth;
@@ -20,6 +21,8 @@ internal sealed class FrameTargets
 
     /// <summary>Whole screen, the gun's part of it, and the same part slightly larger.</summary>
     public enum Region { Screen, Gun, GunWithMargin }
+
+    public Rect AreaWithMargin { get; private set; }
 
     /// <summary>Must be called inside the frame; URP exposes these textures only then.</summary>
     public void Update(Camera camera)
@@ -51,6 +54,7 @@ internal sealed class FrameTargets
         Sample = Create(new RenderTexture(Color.width, Color.height, 0, RenderTextureFormat.RGB111110Float, RenderTextureReadWrite.Linear));
         Sum = Create(new RenderTexture(Color.width, Color.height, 0, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear));
         SampleDepth = Create(new RenderTexture(Depth)); // same format, so depth can be copied
+        SampleDepth.filterMode = FilterMode.Point;
         Plugin.Logger.LogInfo($"Working at {Color.width}x{Color.height}");
     }
 
@@ -103,7 +107,8 @@ internal sealed class FrameTargets
         var x = 48f / Color.width;
         var y = 48f / Color.height;
 
-        _quads[2] = Quad(Rect.MinMaxRect(area.xMin - x, area.yMin - y, area.xMax + x, area.yMax + y));
+        AreaWithMargin = Rect.MinMaxRect(area.xMin - x, area.yMin - y, area.xMax + x, area.yMax + y);
+        _quads[2] = Quad(AreaWithMargin);
     }
 
     private static Mesh Quad(Rect r)
@@ -121,7 +126,7 @@ internal sealed class FrameTargets
     }
 
     /// <summary>result = result * (1 - weight) + image * weight, with the image moved by a shift in -1..1 screen units.</summary>
-    public void Blend(CommandBuffer cmd, RenderTexture image, RenderTexture result, float weight, Region region, float shiftX = 0f, float shiftY = 0f)
+    public void Blend(CommandBuffer cmd, RenderTexture image, RenderTexture result, float weight, Region region, float shiftX = 0f, float shiftY = 0f, Rect? scissor = null)
     {
         if (_blend == null)
         {
@@ -135,7 +140,19 @@ internal sealed class FrameTargets
         block.SetColor("_Color", new Color(1f, 1f, 1f, weight));
         cmd.SetRenderTarget(new RenderTargetIdentifier(result));
         cmd.SetViewProjectionMatrices(Matrix4x4.identity, Matrix4x4.Ortho(-1f, 1f, -1f, 1f, -1f, 1f));
+        if (scissor is { } pixels) cmd.EnableScissorRect(pixels);
         cmd.DrawMesh(_quads[(int)region], Matrix4x4.Translate(new Vector3(shiftX, shiftY, 0f)), _blend, 0, 0, block);
+        if (scissor != null) cmd.DisableScissorRect();
+    }
+
+    /// <summary>Draws a depth texture over the whole current target with a simple blit shader.</summary>
+    public void DrawScreen(CommandBuffer cmd, Material material, RenderTexture depth, bool flip)
+    {
+        var block = _depthBlock ??= new MaterialPropertyBlock();
+        foreach (var name in DepthNames) block.SetTexture(name, depth);
+        block.SetVector("_MainTex_ST", flip ? new Vector4(1f, -1f, 0f, 1f) : new Vector4(1f, 1f, 0f, 0f));
+        cmd.SetViewProjectionMatrices(Matrix4x4.identity, Matrix4x4.Ortho(-1f, 1f, -1f, 1f, -1f, 1f));
+        cmd.DrawMesh(_quads[(int)Region.Screen], Matrix4x4.identity, material, 0, 0, block);
     }
 
     /// <summary>Later render steps expect the camera's own target and matrices.</summary>

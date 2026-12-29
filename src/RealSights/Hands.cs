@@ -11,6 +11,7 @@ namespace RealSights;
 internal sealed class Hands
 {
     private readonly List<(SkinnedMeshRenderer Renderer, MaterialPropertyBlock Original)> _parts = new();
+    private readonly List<(Renderer, Material, int)> _draws = new();
     private readonly List<Action> _restore = new();
 
     public Hands(Transform gun, Camera camera)
@@ -66,8 +67,9 @@ internal sealed class Hands
         }
     }
 
-    public void Draw(CommandBuffer cmd)
+    public void Prepare()
     {
+        _draws.Clear();
         foreach (var (r, _) in _parts)
         {
             if (r == null || !r.enabled)
@@ -79,9 +81,14 @@ internal sealed class Hands
 
             for (var i = 0; i < materials.Length; i++)
             {
-                if (materials[i] != null) cmd.DrawRenderer(r, materials[i], i, 0);
+                if (materials[i] != null) _draws.Add((r, materials[i], i));
             }
         }
+    }
+
+    public void Draw(CommandBuffer cmd)
+    {
+        foreach (var (r, material, i) in _draws) cmd.DrawRenderer(r, material, i, 0);
     }
 
     public void Hide()

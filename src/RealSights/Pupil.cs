@@ -36,7 +36,7 @@ public static class Pupil
     /// Bounding box, 0-1 from the bottom left, of pixels darker than the threshold, widened so that sway, recoil and the
     /// blur itself still fit. Width is 0 when there is nothing.
     /// </summary>
-    public static (float X, float Y, float Width, float Height) CoveredArea(float[] rgb, int width, int height, float threshold)
+    public static (float X, float Y, float Width, float Height) CoveredArea(float[] rgb, int width, int height, float threshold, float marginShare = 0.08f)
     {
         int left = width, right = -1, bottom = height, top = -1;
         for (var y = 0; y < height; y++)
@@ -49,7 +49,7 @@ public static class Pupil
                 top = Math.Max(top, y);
             }
         if (right < 0) return (0f, 0f, 0f, 0f);
-        var margin = (int)MathF.Ceiling(height * 0.08f);
+        var margin = (int)MathF.Ceiling(height * marginShare);
         left = Math.Max(0, left - margin);
         bottom = Math.Max(0, bottom - margin);
         right = Math.Min(width, right + 1 + margin);

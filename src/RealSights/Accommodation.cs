@@ -14,6 +14,9 @@ public sealed class Accommodation
 
     public float Distance => 1f / Math.Max(_dioptres, 1e-4f);
 
+    /// <summary>The next update starts in focus, without a delay.</summary>
+    public void Rest() => _dioptres = float.NaN;
+
     /// <param name="distance">Distance of the thing looked at. Small changes, such as the gun swaying, need no delay.</param>
     public void Update(float distance, bool target, float seconds)
     {

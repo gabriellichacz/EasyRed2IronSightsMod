@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -10,9 +11,10 @@ namespace RealSights;
 internal sealed class SightEffect
 {
     private const float AimedDistance = 0.008f, BlendDistance = 0.03f; // metres from the eye to the aim point
-    private const int SearchEvery = 15, HookTimeout = 120, WorldPoints = 16;
+    private const int HookTimeout = 120, WorldPoints = 16;
 
     private readonly FrameTargets _targets = new();
+    private readonly DepthRestore _depth = new();
     private readonly Accommodation _eye = new();
     private bool _on = Plugin.Enabled.Value, _installed, _checking, _focusOnTarget = Plugin.FocusOnTarget.Value;
     private Camera _camera;
@@ -20,7 +22,8 @@ internal sealed class SightEffect
     private FirstPerson _view;
     private float _aim; // 0 = not aiming, 1 = eye at the sights
     private int _frame, _checkWait, _missed;
-    private bool _drawn;
+    private bool _drawn, _foundWide;
+    private float _lastSearch, _nextSearch, _nextWide, _wideWait;
     private string _reason = "not started yet", _logged;
     private (bool Near, bool OnlyAds)? _gameBlur;
 
@@ -28,7 +31,11 @@ internal sealed class SightEffect
     {
         _on = !_on;
         Plugin.Enabled.Value = _on;
-        if (!_on) Stop();
+        if (!_on)
+        {
+            Stop();
+            FirstPerson.Forget();
+        }
         _missed = 0;
         _logged = null;
         Plugin.Logger.LogInfo(_on ? "Effect on. " + Status() : "Effect off");
@@ -44,6 +51,22 @@ internal sealed class SightEffect
     {
         Plugin.Strength.Value = Math.Clamp(Plugin.Strength.Value + by, 0f, 4f);
         Plugin.Logger.LogInfo(FormattableString.Invariant($"Strength {Plugin.Strength.Value:F2}"));
+    }
+
+    public void ChangeRearSight(float by)
+    {
+        Plugin.RearSight.Value = Math.Clamp(Plugin.RearSight.Value + by, 0f, 4f);
+        Plugin.Logger.LogInfo(FormattableString.Invariant($"Rear sight blur x{Plugin.RearSight.Value:F2}"));
+    }
+
+    /// <summary>Goes round a few values, so that they are easy to compare in the game.</summary>
+    public void NextSunOnGun()
+    {
+        var next = 0f;
+        foreach (var step in new[] { 1f, 0.6f, 0.3f, 0.1f })
+            if (step > Plugin.SunOnGun.Value + 0.001f) next = step;
+        Plugin.SunOnGun.Value = next;
+        Plugin.Logger.LogInfo(FormattableString.Invariant($"Sunlight on the gun while aiming: {next * 100f:F0}%"));
     }
 
     /// <summary>Why the effect does or does not work right now.</summary>
@@ -104,7 +127,20 @@ internal sealed class SightEffect
             RestoreGameBlur();
             return;
         }
-        
+
+        if (_aim > 0f && _view.Provisional && !_view.Hidden)
+        {
+            _view.Release();
+            _view = new FirstPerson(_gun, _camera);
+            _checkWait = 0;
+        }
+        // Nothing to draw: this is the usual state of the game, so it has to cost next to nothing.
+        if (_aim <= 0f && _view.Checked && !_view.Hidden)
+        {
+            FrameHook.Draw = null;
+            _eye.Rest();
+            return;
+        }
         var focus = _focusOnTarget ? Plugin.TargetDistance.Value : _gun.FrontSightDistance(_camera.transform);
         _eye.Update(focus, _focusOnTarget, Time.deltaTime);
 
@@ -115,6 +151,7 @@ internal sealed class SightEffect
         }
 
         if (_view.MaskRecorded) _view.FinishMask();
+        if (_depth.TestRecorded) _depth.FinishTest();
 
         var active = _aim > 0f;
         if (active && _view.Hidden && !_drawn && ++_missed > 3)
@@ -126,7 +163,12 @@ internal sealed class SightEffect
 
         if (active)
         {
-            if (!_view.Hidden) _view.Hide();
+            if (!_view.Hidden)
+            {
+                _gun.Refresh();
+                _view.Hide();
+            }
+            if (_aim >= 1f) _view.CheckArea(Time.unscaledTime);
             _view.Light();
             SuppressGameBlur();
             FrameHook.Draw = DrawFrame;
@@ -157,37 +199,64 @@ internal sealed class SightEffect
         var changed = camera != _camera;
         _camera = camera;
         if (_gun != null && (_camera == null || changed || !_gun.Alive))
+        {
             Drop();
+            _nextSearch = Math.Min(_nextSearch, _lastSearch + 0.2f);
+        }
         if (_camera == null) _reason = "the game has no main camera";
-        if (_camera == null || _frame % SearchEvery != 0) return;
+        var now = Time.unscaledTime;
+        if (_camera == null || now < _nextSearch) return;
+        _lastSearch = now;
+        _nextSearch = now + (_gun == null ? 0.2f : 0.5f);
         // While hidden or being checked, the gun must not be swapped under our hands.
         if (_gun != null && (_view.Hidden || !_view.Checked))
         {
             _gun.Refresh();
             return;
         }
-        var found = HeldGun.Find(_camera, out var reason);
+
+        // Without a gun, for example in a vehicle, the whole scene is searched too, but less and less often: in a
+        // mission with many soldiers that search is slow enough to be felt.
+        if (_gun != null) _wideWait = 0f;
+        else if (_wideWait == 0f)
+        {
+            _wideWait = 2f;
+            _nextWide = _foundWide ? now : now + _wideWait;
+        }
+        var wide = _gun == null && now >= _nextWide;
+        if (wide)
+        {
+            _wideWait = Math.Min(_wideWait * 2f, 60f);
+            _nextWide = now + _wideWait;
+        }
+        var started = Stopwatch.GetTimestamp();
+        var found = HeldGun.Find(_camera, _gun, wide, out var reason);
+        var took = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+        if (wide && (found == null || found.InScene)) Plugin.Logger.LogInfo(FormattableString.Invariant($"Searched the whole scene for the gun in {took:F1} ms: {(found == null ? "nothing" : found.Name)}"));
         if (found == null)
         {
+            // A gun that hangs somewhere else is seen only by the wide search; keep it while it is near.
+            if (_gun != null && _gun.DistanceFromSights(_camera.transform.position) < 0.5f) return;
             Drop();
             _reason = reason;
             return;
         }
-        if (_gun != null && found.Transform == _gun.Transform)
-        {
-            _gun.Refresh();
-            return;
-        }
+        if (found == _gun) return;
         Drop();
         _gun = found;
+        _foundWide = found.InScene;
         _view = new FirstPerson(_gun, _camera);
         _checkWait = 0;
+        if (_view.Checked) return; // this kind of gun was in hand before
+        if (Shader.IsKeywordEnabled("_FORWARD_PLUS"))
+            Plugin.Logger.LogWarning("The game uses Forward+ rendering, so SunlightOnGun has no effect.");
+        Plugin.Logger.LogInfo(FormattableString.Invariant($"Found {_gun.Name} {_gun.Place} in {took:F1} ms"));
         if (_gun.EnlargedSight)
             Plugin.Logger.LogWarning("Set 'Iron Sight Size' to 'Always realistic' in the game; the mod is made for that setting.");
     }
 
     /// <summary>
-    /// Runs once for each gun as soon as it is in hand, not when aiming. It also makes the driver prepare shaders and
+    /// Runs once for each kind of gun as soon as it is in hand, not when aiming. It also makes the driver prepare shaders and
     /// textures early, which would otherwise be a stutter at the first aim.
     /// </summary>
     private void Check()
@@ -195,7 +264,7 @@ internal sealed class SightEffect
         if (_view.CheckRecorded)
         {
             FrameHook.Draw = null;
-            _view.FinishCheck();
+            _view.FinishCheck(_aim > 0f);
             Plugin.MarkRisky(false);
             _checking = false;
             RestoreGameBlur();
@@ -243,10 +312,16 @@ internal sealed class SightEffect
         {
             if (_view is not { Hidden: true } || !_gun.Alive) return;
             _targets.Update(_camera);
-            _view.Prepare();
+            // A sunlit gun, blurred and bright, would veil the target like a dirty window.
+            _view.Prepare(1f + (Plugin.SunOnGun.Value - 1f) * _aim);
             WithoutAmbientOcclusion(cmd, () =>
             {
-                if (!_view.Measured && !_view.MaskRecorded && _aim >= 1f) _view.RecordMask(cmd, _targets);
+                if (_view.NeedsMask && _aim >= 1f) _view.RecordMask(cmd, _targets);
+                if (_depth.NeedsTest && _aim >= 1f)
+                {
+                    _targets.SetArea(_view.Area);
+                    _depth.RecordTest(cmd, _targets);
+                }
                 Accumulate(cmd, Plugin.Samples.Value);
                 cmd.Blit(new RenderTargetIdentifier(_targets.Sum), new RenderTargetIdentifier(_targets.Color));
                 _targets.RestoreCamera(cmd, _camera);
@@ -264,6 +339,7 @@ internal sealed class SightEffect
         var t = _targets;
         t.SetArea(_view.Area);
         var radius = Plugin.PupilMm.Value * 0.0005f * Plugin.Strength.Value * _aim;
+        var rearRadius = radius * Plugin.RearSight.Value;
         var focus = _eye.Distance;
         var view = _camera.worldToCameraMatrix;
         var projection = _camera.projectionMatrix;
@@ -289,6 +365,8 @@ internal sealed class SightEffect
         cmd.SetViewProjectionMatrices(view, projection);
         _view.Draw(cmd);
 
+        var fast = _depth.Works;
+
         // The gun's part of the screen: world and gun from every pupil point.
         cmd.Blit(new RenderTargetIdentifier(t.World), sample);
         for (var i = 0; i < count; i++)
@@ -296,16 +374,28 @@ internal sealed class SightEffect
             var (ux, uy) = Pupil.Point(i, count, 1f);
             t.Blend(cmd, t.World, t.Sample, 1f, FrameTargets.Region.GunWithMargin,
                 Pupil.Shear(projection.m00, ux * radius, focus), Pupil.Shear(projection.m11, uy * radius, focus));
-            cmd.CopyTexture(depth, sampleDepth); // walls in front still cover the gun
+            // Walls and grass in front must still cover the gun.
+            if (fast) _depth.Restore(cmd, t, t.AreaWithMargin);
+            else cmd.CopyTexture(depth, sampleDepth);
 
-            var p = projection;
-            p.m02 -= Pupil.Shear(projection.m00, ux * radius, focus); // clip w is -z, hence the minus
-            p.m12 -= Pupil.Shear(projection.m11, uy * radius, focus);
             cmd.SetRenderTarget(sample, sampleDepth);
-            cmd.SetViewProjectionMatrices(Matrix4x4.Translate(new Vector3(-ux * radius, -uy * radius, 0f)) * view, p);
-            _view.Draw(cmd);
+            if (fast) _depth.Limit(cmd, t, t.AreaWithMargin);
+            LookFrom(ux * radius, uy * radius);
+            _view.DrawWithoutRearSight(cmd);
+            // A wider pupil for this part only, which blurs it more. The shift is sideways, so depth still fits.
+            LookFrom(ux * rearRadius, uy * rearRadius);
+            _view.DrawRearSight(cmd);
+            if (fast) cmd.DisableScissorRect();
 
             t.Blend(cmd, t.Sample, t.Sum, Pupil.RunningWeight(i), FrameTargets.Region.Gun);
+        }
+
+        void LookFrom(float x, float y)
+        {
+            var p = projection;
+            p.m02 -= Pupil.Shear(projection.m00, x, focus); // clip w is -z, hence the minus
+            p.m12 -= Pupil.Shear(projection.m11, y, focus);
+            cmd.SetViewProjectionMatrices(Matrix4x4.Translate(new Vector3(-x, -y, 0f)) * view, p);
         }
     }
 

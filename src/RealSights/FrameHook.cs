@@ -24,7 +24,7 @@ internal static class FrameHook
 
     private static void OnGet(string __0, CommandBuffer __result)
     {
-        if (__0 == null)
+        if (Draw == null || __0 == null)
         {
             return;
         }
@@ -36,7 +36,7 @@ internal static class FrameHook
 
         var frame = UnityEngine.Time.frameCount;
 
-        if (Draw == null || frame == _lastFrame || __0 != Plugin.HookName.Value)
+        if (frame == _lastFrame || __0 != Plugin.HookName.Value)
         {
             return;
         }

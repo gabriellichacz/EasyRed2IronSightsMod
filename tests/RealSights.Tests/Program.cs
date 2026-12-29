@@ -68,6 +68,43 @@ for (var i = 0; i < 25; i++) eye.Update(0.9f, false, 0.01f);
 Expect(eye.Distance > 1f && eye.Distance < 10f, "focus is on its way");
 for (var i = 0; i < 200; i++) eye.Update(0.9f, false, 0.01f);
 Expect(MathF.Abs(eye.Distance - 0.9f) < 0.01f, "focus reaches the front sight");
+eye.Rest();
+eye.Update(100f, true, 0.01f);
+Expect(MathF.Abs(eye.Distance - 100f) < 0.1f, "a rested eye starts focused");
+
+Image Depth(Func<int, float> row)
+{
+    var image = new Image(20, 10);
+    for (var i = 0; i < image.Pixels; i++) image.Rgb[i * 3] = row(i / 20);
+    return image;
+}
+var ground = Depth(y => 0.01f / (y + 1));
+Expect(DepthMaths.IsUseful(ground) && !DepthMaths.IsUseful(Depth(_ => 0f)) && !DepthMaths.IsUseful(Depth(_ => 1f)), "only a real view is used for the depth test");
+Expect(DepthMaths.IsCleared(Depth(_ => 1f)) && !DepthMaths.IsCleared(ground), "cleared depth is recognised");
+Expect(DepthMaths.Describe(ground, Depth(y => y < 5 ? 1f : 0.01f / (y + 1))) == "50% right, 50% untouched", "a half restored depth is described");
+Expect(DepthMaths.Same(ground, Depth(y => 0.01f / (y + 1))) && !DepthMaths.Same(ground, Depth(y => 0.01f / (10 - y))), "flipped depth is not the same");
+Expect(DepthMaths.Near((0.1f, 0.05f, 0.5f, 0.3f), 0.1f, 0.05f, 0.5f, 0.3f, false) && DepthMaths.Near((0.1f, 0.65f, 0.5f, 0.3f), 0.1f, 0.05f, 0.5f, 0.3f, true)
+    && !DepthMaths.Near((0.1f, 0.65f, 0.5f, 0.3f), 0.1f, 0.05f, 0.5f, 0.3f, false), "mirrored rectangle is told apart");
+
+float[] At(float y) => new[] { 0f, y, 0.2f, 0f, 0f, 1f, 0f, 1f, 0f };
+var pose = new GunPose();
+pose.Measured(true, 0f);
+Expect(pose.Check(At(0f), At(0f), 0f) == GunPose.Change.None, "the first check only remembers");
+Expect(pose.Check(At(0f), At(0.002f), 1f) == GunPose.Change.None, "sway does not need a new measurement");
+Expect(pose.Check(At(0.01f), At(0f), 1.01f) == GunPose.Change.Sights, "a moved sight counts at once");
+Expect(pose.Check(new float[0], At(0f), 1.02f) == GunPose.Change.Sights, "a hidden sight counts at once");
+Expect(pose.Check(At(0f), At(0.05f), 2f) == GunPose.Change.None && pose.Check(At(0f), At(0f), 2.2f) == GunPose.Change.None, "a bolt that comes back does not count");
+Expect(pose.Check(At(0f), At(0.05f), 3f) == GunPose.Change.None && pose.Check(At(0f), At(0.05f), 3.05f) == GunPose.Change.None
+    && pose.Check(At(0f), At(0.05f), 3.2f) == GunPose.Change.Settled, "a part that stays moved counts");
+// A gun that always comes to rest somewhere else, with measurements that change nothing.
+var measurements = 0;
+for (var time = 10f; time < 70f; time += 0.1f)
+    if (pose.Check(At(0f), At((int)time * 0.01f), time) == GunPose.Change.Settled)
+    {
+        measurements++;
+        pose.Measured(false, time);
+    }
+Expect(measurements is > 1 and < 8, $"useless measurements become rare ({measurements} in a minute)");
 
 int focusKey = 0x79, toggleKey = 0x78, menuKey = 0x2D;
 var own = new KeyBinding("menu", 0x2D, () => menuKey, k => menuKey = k);

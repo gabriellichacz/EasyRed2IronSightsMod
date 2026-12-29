@@ -14,7 +14,9 @@ The mod is made for the game setting **Iron Sight Size: Always realistic**. It s
 |---|---|
 | F9 | effect on / off |
 | F10 | focus on the target (default) / on the front sight; with the front sight in focus, the target is blurred |
-| Page Up / Page Down | blur strength in steps of 0.25; the default is 1.75, and 1.0 is physically correct for the eye position in the game |
+| Page Up / Page Down | blur strength in steps of 0.25; the default is 1.5, and 1.0 is physically correct for the eye position in the game |
+| Home / End | blur of the rear sight only, in steps of 0.25; the default is 1.25 times the blur of the rest of the gun |
+| Delete | direct sunlight on the gun while aiming: 0, 10, 30 (default), 60 or 100% as in the game. With less of it, a gun lit from behind you does not hide the target behind a bright veil; in the shade nothing changes |
 | Insert | window for changing these keys |
 
 Every one of these keys can be changed in the game. In the window, choose an action with the arrow keys, press Enter, then press the new key or mouse button (any but the left one). Backspace restores the default and Esc closes the window. If the key already belongs to another action of the mod, the two actions exchange keys. The mod does not check the game's own keys. The game also sees the keys you press, so it is best to do this while paused.
@@ -23,7 +25,7 @@ Settings are in `BepInEx\config\gabriellichacz.er2.realsights.cfg`. If the game 
 
 **How it works.** The plugin hides the gun in the game's image but keeps its shadow. In the same frame it draws the gun from many points of the pupil, each time over a world shifted to match, and averages the images. It does this only in the part of the screen that the gun covers. The blur, the see-through edges and the ghost ring of an aperture sight all follow from the geometry.
 
-**Limitations of the prototype.** The hands blur together with the gun only if the plugin can draw them the same way as the game; it checks this by itself and writes the result to `LogOutput.log`. The pupil does not react to light, and scopes are not supported.
+**Limitations of the prototype.** The hands stay sharp, because blurring them costs frame rate. `BlurHands = true` in the settings blurs them together with the gun, if the plugin can draw them the same way as the game; it checks this by itself and writes the result to `LogOutput.log`. The pupil does not react to light, and scopes are not supported. The separate rear sight blur works on guns whose rear sight is a separate part, such as the M1 Garand and the Kar98k;
 
 ## Building
 
